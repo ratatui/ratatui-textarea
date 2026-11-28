@@ -2110,3 +2110,43 @@ fn test_halfwidth_sound_marks_take_a_cell() {
     textarea.set_mask_char('ﾞ');
     assert_eq!(textarea.screen_cursor().col, 4);
 }
+
+#[test]
+fn test_wrapped_cursor_on_hanging_space_is_drawn_on_the_last_column() {
+    let mut textarea = TextArea::from(["foo bar baz"]);
+    textarea.set_wrap_mode(WrapMode::Word);
+    textarea.move_cursor(CursorMove::Jump(0, 7));
+
+    let buf = render_buffer(&textarea, 7, 2);
+    assert_eq!(cursor_cells(&buf), [(6, 0)]);
+}
+
+#[test]
+fn test_wrapped_cursor_is_drawn_when_it_is_at_the_right_edge() {
+    let mut textarea = TextArea::from(["hello"]);
+    textarea.set_wrap_mode(WrapMode::Glyph);
+    textarea.move_cursor(CursorMove::End);
+
+    let buf = render_buffer(&textarea, 5, 1);
+    assert_eq!(cursor_cells(&buf), [(4, 0)]);
+}
+
+#[test]
+fn test_word_wrapped_cursor_is_drawn_on_an_overlong_word() {
+    let mut textarea = TextArea::from(["helloworld"]);
+    textarea.set_wrap_mode(WrapMode::Word);
+    textarea.move_cursor(CursorMove::End);
+
+    let buf = render_buffer(&textarea, 4, 1);
+    assert_eq!(cursor_cells(&buf), [(3, 0)]);
+}
+
+#[test]
+fn test_wrapped_cursor_skips_zero_width_chars_at_the_edge() {
+    let mut textarea = TextArea::from(["helloe\u{301}\t"]);
+    textarea.set_wrap_mode(WrapMode::Word);
+    textarea.move_cursor(CursorMove::End);
+
+    let buf = render_buffer(&textarea, 7, 1);
+    assert_eq!(cursor_cells(&buf), [(5, 0)]);
+}
