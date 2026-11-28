@@ -171,13 +171,23 @@ impl TextArea<'_> {
                 self.mask_char(),
             );
             if col >= width {
-                return char_offset_for_screen_col(
+                let visible_chars = char_offset_for_screen_col(
                     fragment,
                     width,
                     self.tab_length(),
                     self.mask_char(),
-                )
-                .saturating_sub(1);
+                );
+                let mut col = 0;
+                let mut last_visible = 0;
+                for (offset, c) in fragment.chars().take(visible_chars).enumerate() {
+                    let char_width =
+                        char_display_width(c, col, self.tab_length(), self.mask_char());
+                    if char_width > 0 {
+                        last_visible = offset;
+                    }
+                    col += char_width;
+                }
+                return last_visible;
             }
         }
         char_offset
