@@ -475,3 +475,20 @@ fn vertical_scroll_after_deleting_lines() {
     // The viewport should now show the first 4 remaining lines
     assert_eq!(render_lines(&textarea, 3, 4), ["1  ", "2  ", "3  ", "4  "]);
 }
+
+#[test]
+fn vertical_scroll_after_deleting_soft_wrapped_lines() {
+    let mut textarea = TextArea::from(["aaaa", "bbbb", "cccc", "dddd", "eeee", "ffff"]);
+    textarea.set_wrap_mode(WrapMode::Glyph);
+    textarea.move_cursor(CursorMove::Bottom);
+    textarea.move_cursor(CursorMove::End);
+
+    assert_eq!(render_lines(&textarea, 3, 4), ["eee", "e  ", "fff", "f  "]);
+
+    // Delete the final logical line and its preceding newline.
+    for _ in 0..5 {
+        textarea.delete_char();
+    }
+
+    assert_eq!(render_lines(&textarea, 3, 4), ["ddd", "d  ", "eee", "e  "]);
+}

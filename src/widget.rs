@@ -166,7 +166,8 @@ impl<'a> TextArea<'a> {
             .screen_lines
             .borrow()
             .len()
-            .saturating_sub(height as usize) as u16;
+            .saturating_sub(height as usize)
+            .min(u16::MAX as usize) as u16;
 
         // If the cursor has unneeded blank lines below it, set it to the position that avoids them.
         next_scroll_top(prev_top, self.screen_cursor().row as u16, height).min(max_top)
