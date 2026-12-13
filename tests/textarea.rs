@@ -1760,6 +1760,19 @@ fn test_scroll_offset_tracks_the_viewport() {
     assert!(row > 0, "scrolling down must move the viewport, got {row}");
 }
 
+#[test]
+fn test_scroll_min_delta() {
+    let mut textarea: TextArea = (0..20).map(|i| i.to_string()).collect();
+    rendered(&textarea, 8, 4);
+    textarea.scroll((10, 0));
+    rendered(&textarea, 8, 4);
+    assert!(textarea.scroll_offset().0 > 0);
+
+    textarea.scroll((i16::MIN, i16::MIN));
+    rendered(&textarea, 8, 4);
+    assert_eq!(textarea.scroll_offset(), (0, 0));
+}
+
 fn render_buffer(textarea: &TextArea<'_>, width: u16, height: u16) -> Buffer {
     let area = Rect {
         x: 0,

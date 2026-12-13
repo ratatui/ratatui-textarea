@@ -71,7 +71,7 @@ impl Viewport {
             if delta >= 0 {
                 pos.saturating_add(delta as u16)
             } else {
-                pos.saturating_sub(-delta as u16)
+                pos.saturating_sub(delta.unsigned_abs())
             }
         }
 
@@ -261,6 +261,14 @@ mod tests {
         assert_eq!(vp.scroll_top(), (3, 7));
         let (row, col, width, height) = vp.rect();
         assert_eq!((row, col, width, height), (3, 7, 80, 24));
+    }
+
+    #[test]
+    fn viewport_scroll_min_delta() {
+        let mut vp = Viewport::default();
+        vp.store(40_000, 20_000, 80, 24);
+        vp.scroll(i16::MIN, i16::MIN);
+        assert_eq!(vp.rect(), (7_232, 0, 80, 24));
     }
 
     #[test]
