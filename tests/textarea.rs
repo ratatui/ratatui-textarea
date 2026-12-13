@@ -1760,6 +1760,18 @@ fn test_scroll_offset_tracks_the_viewport() {
     assert!(row > 0, "scrolling down must move the viewport, got {row}");
 }
 
+#[test]
+fn test_render_cursor_at_maximum_column() {
+    let mut textarea = TextArea::from(["a".repeat(u16::MAX as usize)]);
+    textarea.move_cursor(CursorMove::End);
+    assert_eq!(textarea.cursor().1, u16::MAX as usize);
+    let buf = render_buffer(&textarea, 10, 1);
+    assert_eq!(textarea.scroll_offset().1, u16::MAX - 9);
+    assert_eq!(cursor_cells(&buf), vec![(9, 0)]);
+    let buf = render_buffer(&textarea, 10, 1);
+    assert_eq!(cursor_cells(&buf), vec![(9, 0)]);
+}
+
 fn render_buffer(textarea: &TextArea<'_>, width: u16, height: u16) -> Buffer {
     let area = Rect {
         x: 0,

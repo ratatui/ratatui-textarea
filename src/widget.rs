@@ -48,8 +48,8 @@ impl Viewport {
 
     pub fn position(&self) -> (u16, u16, u16, u16) {
         let (row_top, col_top, width, height) = self.rect();
-        let row_bottom = row_top.saturating_add(height).saturating_sub(1);
-        let col_bottom = col_top.saturating_add(width).saturating_sub(1);
+        let row_bottom = row_top.saturating_add(height.saturating_sub(1));
+        let col_bottom = col_top.saturating_add(width.saturating_sub(1));
 
         (
             row_top,
@@ -86,8 +86,8 @@ impl Viewport {
 fn next_scroll_top(prev_top: u16, cursor: u16, len: u16) -> u16 {
     if cursor < prev_top {
         cursor
-    } else if prev_top + len <= cursor {
-        cursor + 1 - len
+    } else if cursor - prev_top >= len {
+        (cursor - len).saturating_add(1)
     } else {
         prev_top
     }
@@ -180,9 +180,9 @@ impl<'a> TextArea<'a> {
         if self.line_number_style().is_some() {
             let lnum = self.line_number_width();
             if cursor <= lnum {
-                cursor *= 2; // Smoothly slide the line number into the screen on scrolling left
+                cursor = cursor.saturating_mul(2); // Smoothly slide the line number into the screen on scrolling left
             } else {
-                cursor += lnum; // The cursor position is shifted by the line number part
+                cursor = cursor.saturating_add(lnum); // The cursor position is shifted by the line number part
             };
         }
         // Scrolling right brings the whole char under the cursor into view, not just its
@@ -190,7 +190,7 @@ impl<'a> TextArea<'a> {
         // A masked line draws the mask char, so that is the char whose width counts.
         let glyph = screen.char.map(|c| self.mask_char().unwrap_or(c));
         let glyph_width = glyph.map_or(1, char_width).max(1) as u16;
-        let right = cursor + glyph_width - 1;
+        let right = cursor.saturating_add(glyph_width - 1);
         next_scroll_top(next_scroll_top(prev_top, right, width), cursor, width)
     }
 }
@@ -253,6 +253,22 @@ impl Widget for &TextArea<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scroll_top_near_maximum_coordinate() {
+        assert_eq!(next_scroll_top(0, u16::MAX, 10), u16::MAX - 9);
+        assert_eq!(next_scroll_top(u16::MAX - 9, u16::MAX, 10), u16::MAX - 9);
+    }
+
+    #[test]
+    fn viewport_position_includes_maximum_coordinate() {
+        let vp = Viewport::default();
+        vp.store(u16::MAX - 9, u16::MAX - 9, 10, 10);
+        assert_eq!(
+            vp.position(),
+            (u16::MAX - 9, u16::MAX - 9, u16::MAX, u16::MAX)
+        );
+    }
 
     #[test]
     fn viewport_store_and_load() {
