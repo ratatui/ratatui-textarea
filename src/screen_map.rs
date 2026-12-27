@@ -1,7 +1,7 @@
 use crate::cursor::{DataCursor, ScreenCursor};
 use crate::textarea::TextArea;
 use crate::util::{char_width, num_digits};
-use crate::wrap::{WrapMode, WrappedLine, effective_wrap_width, wrapped_rows};
+use crate::wrap::{WrapMode, WrappedLine, effective_wrap_width, line_ranges, wrapped_rows};
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ScreenLine {
@@ -147,18 +147,91 @@ impl TextArea<'_> {
     }
 
     fn wrap_width(&self) -> Option<usize> {
-        if self.wrap_mode() != WrapMode::None {
-            let width = self.area.get().width;
-            if width > 0 {
-                let line_number_len = self
-                    .line_number_style()
-                    .map(|_| num_digits(self.lines.len()));
-                Some(effective_wrap_width(width, line_number_len))
-            } else {
-                None
-            }
+        self.wrap_width_for(self.area.get().width)
+    }
+
+    fn wrap_width_for(&self, total_width: u16) -> Option<usize> {
+        if self.wrap_mode() != WrapMode::None && total_width > 0 {
+            let line_number_len = self
+                .line_number_style()
+                .map(|_| num_digits(self.lines.len()));
+            Some(effective_wrap_width(total_width, line_number_len))
         } else {
             None
+        }
+    }
+
+    /// Get the total number of visual (display) rows the content occupies
+    /// after soft wrapping at the width of the area the widget was last
+    /// rendered into, including the line-number gutter when line numbers
+    /// are enabled.
+    ///
+    /// This is a pure query: it does not modify the viewport, the stored
+    /// area, or any other state, so it is safe to call while computing a
+    /// layout. Before the widget has been rendered (or when the wrap mode
+    /// is [`WrapMode::None`]), no wrapping is applied and the number of
+    /// logical lines is returned. The result is always at least `1`.
+    ///
+    /// Use [`TextArea::visual_row_count_at_width`] to ask about a width
+    /// the widget has not been rendered at yet.
+    /// ```
+    /// use ratatui_core::buffer::Buffer;
+    /// use ratatui_core::layout::Rect;
+    /// use ratatui_core::widgets::Widget as _;
+    /// use ratatui_textarea::{TextArea, WrapMode};
+    ///
+    /// let mut textarea = TextArea::from(["hello world"]);
+    /// textarea.set_wrap_mode(WrapMode::Word);
+    /// assert_eq!(textarea.visual_row_count(), 1); // not rendered yet
+    ///
+    /// let area = Rect { x: 0, y: 0, width: 6, height: 4 };
+    /// (&textarea).render(area, &mut Buffer::empty(area));
+    /// assert_eq!(textarea.visual_row_count(), 2);
+    /// ```
+    pub fn visual_row_count(&self) -> usize {
+        self.visual_row_count_at_width(self.area.get().width)
+    }
+
+    /// Get the total number of visual (display) rows the content would
+    /// occupy after soft wrapping at the given total `width` of the text
+    /// area (inside any block), including the line-number gutter when
+    /// line numbers are enabled, without needing a prior render at that
+    /// width. Placeholder text is not counted.
+    ///
+    /// This is a pure query: it does not modify the viewport, the stored
+    /// area, or any other state, so it is safe to call while computing a
+    /// layout (for example, sizing an input box to its content with
+    /// `visual_row_count_at_width(width).clamp(min, max)`). The count uses
+    /// the same wrap path as rendering, so it is [`WrapMode`]-aware and
+    /// grapheme- and tab-correct. A `width` of `0`, or
+    /// [`WrapMode::None`], applies no wrapping and returns the number of
+    /// logical lines. The result is always at least `1`.
+    /// ```
+    /// use ratatui_textarea::{TextArea, WrapMode};
+    ///
+    /// let mut textarea = TextArea::from(["hello world", "again"]);
+    /// textarea.set_wrap_mode(WrapMode::Word);
+    /// assert_eq!(textarea.visual_row_count_at_width(6), 3);
+    /// assert_eq!(textarea.visual_row_count_at_width(20), 2);
+    /// ```
+    pub fn visual_row_count_at_width(&self, width: u16) -> usize {
+        match self.wrap_width_for(width) {
+            Some(wrap_width) => self
+                .lines
+                .iter()
+                .map(|line| {
+                    line_ranges(
+                        line,
+                        self.wrap_mode(),
+                        wrap_width,
+                        self.tab_length(),
+                        self.mask_char(),
+                    )
+                    .len()
+                })
+                .sum::<usize>()
+                .max(1),
+            None => self.lines.len().max(1),
         }
     }
 
