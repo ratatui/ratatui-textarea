@@ -492,3 +492,204 @@ fn vertical_scroll_after_deleting_soft_wrapped_lines() {
 
     assert_eq!(render_lines(&textarea, 3, 4), ["ddd", "d  ", "eee", "e  "]);
 }
+
+#[test]
+fn visual_row_count_empty_content_is_one() {
+    for mode in [
+        WrapMode::None,
+        WrapMode::Word,
+        WrapMode::Glyph,
+        WrapMode::WordOrGlyph,
+    ] {
+        let mut textarea = TextArea::default();
+        textarea.set_wrap_mode(mode);
+        assert_eq!(textarea.visual_row_count(), 1);
+        assert_eq!(textarea.visual_row_count_at_width(0), 1);
+        assert_eq!(textarea.visual_row_count_at_width(1), 1);
+        assert_eq!(textarea.visual_row_count_at_width(80), 1);
+    }
+}
+
+#[test]
+fn visual_row_count_none_mode_counts_logical_lines() {
+    let textarea = TextArea::from(["a very long line that would wrap", "second line", ""]);
+    assert_eq!(textarea.wrap_mode(), WrapMode::None);
+    assert_eq!(textarea.visual_row_count(), 3);
+    assert_eq!(textarea.visual_row_count_at_width(4), 3);
+    assert_eq!(textarea.visual_row_count_at_width(0), 3);
+}
+
+#[test]
+fn visual_row_count_at_width_zero_counts_logical_lines() {
+    let mut textarea = TextArea::from(["hello world", "again here"]);
+    textarea.set_wrap_mode(WrapMode::WordOrGlyph);
+    assert_eq!(textarea.visual_row_count_at_width(0), 2);
+    // Not rendered yet, so there is no current width to wrap at.
+    assert_eq!(textarea.visual_row_count(), 2);
+}
+
+#[test]
+fn visual_row_count_word_wrap() {
+    let mut textarea = TextArea::from(["hello world", "again here"]);
+    textarea.set_wrap_mode(WrapMode::Word);
+    assert_eq!(textarea.visual_row_count_at_width(6), 4);
+    assert_eq!(textarea.visual_row_count_at_width(11), 2);
+    assert_eq!(textarea.visual_row_count_at_width(80), 2);
+}
+
+#[test]
+fn visual_row_count_word_mode_does_not_split_long_word() {
+    let text = "alpha supercalifragilisticexpialidocious omega";
+
+    let mut word = TextArea::from([text]);
+    word.set_wrap_mode(WrapMode::Word);
+    assert_eq!(word.visual_row_count_at_width(10), 3);
+
+    let mut word_or_glyph = TextArea::from([text]);
+    word_or_glyph.set_wrap_mode(WrapMode::WordOrGlyph);
+    assert_eq!(word_or_glyph.visual_row_count_at_width(10), 6);
+}
+
+#[test]
+fn visual_row_count_glyph_wrap_wide_and_combining_graphemes() {
+    let mut textarea = TextArea::from(["ab犬猫"]);
+    textarea.set_wrap_mode(WrapMode::Glyph);
+    assert_eq!(textarea.visual_row_count_at_width(4), 2);
+    assert_eq!(textarea.visual_row_count_at_width(6), 1);
+
+    let mut textarea = TextArea::from(["e\u{301}x"]);
+    textarea.set_wrap_mode(WrapMode::Glyph);
+    assert_eq!(textarea.visual_row_count_at_width(1), 2);
+    assert_eq!(textarea.visual_row_count_at_width(2), 1);
+}
+
+#[test]
+fn visual_row_count_is_tab_aware() {
+    let mut textarea = TextArea::from(["\tX"]);
+    textarea.set_wrap_mode(WrapMode::WordOrGlyph);
+    assert_eq!(textarea.visual_row_count_at_width(2), 2);
+    assert_eq!(textarea.visual_row_count_at_width(8), 1);
+}
+
+#[test]
+fn visual_row_count_preserves_empty_logical_lines() {
+    let mut textarea = TextArea::from(["ab", "", "cd"]);
+    textarea.set_wrap_mode(WrapMode::WordOrGlyph);
+    assert_eq!(textarea.visual_row_count_at_width(2), 3);
+    assert_eq!(textarea.visual_row_count_at_width(1), 5);
+}
+
+#[test]
+fn visual_row_count_includes_line_number_gutter() {
+    let mut textarea = TextArea::from(["abcdefghijk", "xy"]);
+    textarea.set_wrap_mode(WrapMode::WordOrGlyph);
+    // Without line numbers the full width is available for text.
+    assert_eq!(textarea.visual_row_count_at_width(8), 3);
+
+    textarea.set_line_number_style(Style::default());
+    // The gutter (" 1 " / " 2 ") leaves 5 columns for text at width 8.
+    assert_eq!(textarea.visual_row_count_at_width(8), 4);
+    assert_eq!(textarea.visual_row_count_at_width(11), 3);
+}
+
+#[test]
+fn visual_row_count_uses_mask_width() {
+    let mut textarea = TextArea::from(["abcd"]);
+    textarea.set_wrap_mode(WrapMode::WordOrGlyph);
+    textarea.set_mask_char('＊'); // full-width mask: 2 cells per char
+    assert_eq!(textarea.visual_row_count_at_width(4), 2);
+    assert_eq!(textarea.visual_row_count_at_width(8), 1);
+}
+
+// The row count a caller could previously only obtain by rendering into a
+// throwaway buffer and probing `screen_to_data` until it clamps.
+fn rendered_row_count(textarea: &TextArea<'_>, width: u16) -> usize {
+    render(textarea, width, 40);
+    let mut previous = textarea.screen_to_data(0, 0);
+    for row in 1.. {
+        let current = textarea.screen_to_data(row, 0);
+        if current == previous {
+            return row;
+        }
+        previous = current;
+    }
+    unreachable!()
+}
+
+#[test]
+fn visual_row_count_matches_rendered_rows() {
+    let cases: &[(&[&str], WrapMode)] = &[
+        (&["hello world", "again here"], WrapMode::Word),
+        (
+            &["alpha supercalifragilisticexpialidocious omega"],
+            WrapMode::Word,
+        ),
+        (
+            &["alpha supercalifragilisticexpialidocious omega"],
+            WrapMode::WordOrGlyph,
+        ),
+        (&["ab犬猫", "混合中文字符和ASCII"], WrapMode::Glyph),
+        (&["\tX", "\t\tfoo bar baz"], WrapMode::WordOrGlyph),
+        (&["ab", "", "cd"], WrapMode::WordOrGlyph),
+        (&[""], WrapMode::Glyph),
+        (
+            &["lorem ipsum dolor sit amet consectetur adipiscing elit"],
+            WrapMode::Word,
+        ),
+        (&["a very long line", "second"], WrapMode::None),
+    ];
+
+    for (lines, mode) in cases {
+        for width in [1, 2, 4, 6, 10, 24] {
+            let mut textarea = TextArea::from(lines.iter().copied());
+            textarea.set_wrap_mode(*mode);
+            // Query before any render, as a layout pass would.
+            let counted = textarea.visual_row_count_at_width(width);
+            assert_eq!(
+                counted,
+                rendered_row_count(&textarea, width),
+                "lines={lines:?} mode={mode:?} width={width}"
+            );
+            // After rendering at that width, the current-width query agrees.
+            assert_eq!(textarea.visual_row_count(), counted);
+        }
+    }
+}
+
+#[test]
+fn visual_row_count_matches_rendered_rows_with_line_numbers() {
+    for width in [4, 8, 11, 20] {
+        let mut textarea = TextArea::from(["abcdefghijk", "xy", "hello world again"]);
+        textarea.set_wrap_mode(WrapMode::WordOrGlyph);
+        textarea.set_line_number_style(Style::default());
+        let counted = textarea.visual_row_count_at_width(width);
+        assert_eq!(
+            counted,
+            rendered_row_count(&textarea, width),
+            "width={width}"
+        );
+        assert_eq!(textarea.visual_row_count(), counted);
+    }
+}
+
+#[test]
+fn visual_row_count_does_not_mutate_viewport_or_area() {
+    let mut textarea: TextArea = (0..20)
+        .map(|i| format!("line {i} with some text"))
+        .collect();
+    textarea.set_wrap_mode(WrapMode::WordOrGlyph);
+    textarea.move_cursor(CursorMove::Bottom);
+
+    let before = render_lines(&textarea, 10, 4);
+    let offset = textarea.scroll_offset();
+    let current = textarea.visual_row_count();
+    assert!(current > 20);
+
+    // Queries at other widths must not disturb scroll state or the
+    // recorded area, unlike the render-into-a-scratch-buffer workaround.
+    assert!(textarea.visual_row_count_at_width(40) < current);
+    assert!(textarea.visual_row_count_at_width(5) > current);
+    assert_eq!(textarea.scroll_offset(), offset);
+    assert_eq!(textarea.visual_row_count(), current);
+    assert_eq!(render_lines(&textarea, 10, 4), before);
+}
